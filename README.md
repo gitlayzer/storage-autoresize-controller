@@ -4,6 +4,12 @@
 
 本仓库从 Storage Manager 的自动扩容模块拆出。Go 程序和 Helm Chart 可以单独构建和部署，无需安装 Storage Manager 前后端。
 
+## 版本镜像
+
+推送到 `main` 时，GitHub Actions 运行 `go vet`，并试构建 `linux/amd64` 和 `linux/arm64` 镜像。推送 `v` 开头的版本 tag 时，Actions 构建这两个架构并用 Git tag 作为镜像标签发布到 GHCR。发布的镜像地址为 `ghcr.io/gitlayzer/storage-autoresize-controller:v0.0.1`。
+
+私有镜像需要用有包读取权限的凭据拉取。使用 Helm 部署时，将安装命令中的 `IMAGE` 设为该 GHCR 地址，并为集群配置相应的镜像拉取权限。
+
 ## 构建镜像
 
 本机构建和回归使用 Go 1.27.4。
@@ -16,7 +22,7 @@ make test-race
 将下列 `IMAGE` 替换为集群可拉取且你有推送权限的镜像地址。选择与节点架构匹配的构建平台。
 
 ```sh
-IMAGE=registry.example.com/storage-autoresize-controller:v0.1.0
+IMAGE=registry.example.com/storage-autoresize-controller:v0.0.1
 docker buildx build --platform linux/amd64,linux/arm64 --tag "$IMAGE" --push .
 ```
 
