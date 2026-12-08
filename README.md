@@ -2,7 +2,7 @@
 
 一个独立运行的 Kubernetes PVC 自动扩容控制器。它根据已挂载文件系统的剩余空间和 inode 统计更新 PVC 的存储申请，由 CSI 完成实际扩容。指标可来自 kubelet、Prometheus 或 VictoriaMetrics。
 
-本仓库从 Storage Manager 的自动扩容模块拆出。Go 程序和 Helm Chart 可以单独构建和部署，无需安装 Storage Manager 前后端。
+本项目提供 Go 源码、容器镜像和 Helm Chart，可独立构建与部署。
 
 ## 版本镜像
 
@@ -30,7 +30,7 @@ docker buildx build --platform linux/amd64,linux/arm64 --tag "$IMAGE" --push .
 
 ## Helm 部署
 
-安装前确认目标 StorageClass 设置了 `allowVolumeExpansion: true`，CSI 驱动支持卷扩容并能提供文件系统统计。每个集群只启用一套自动扩容控制器。如果集群已有 Storage Manager 自动扩容 subchart，先停用该控制器再安装本 Chart。
+安装前确认目标 StorageClass 设置了 `allowVolumeExpansion: true`，CSI 驱动支持卷扩容并能提供文件系统统计。每个集群只启用一套自动扩容控制器。如果集群已运行同类控制器，先停用现有控制器再安装本 Chart。
 
 用上一步的 `IMAGE` 安装。下例只监控已有的 `demo` namespace。省略 `controller.namespaces` 时会监控所有 namespace。
 
@@ -101,8 +101,6 @@ kubectl annotate pvc data -n demo \
 
 查看 `kubectl describe pvc data -n demo` 中的事件和 `resize.sealos.io/` 状态。卷未挂载、指标过期、无法确认卷身份、配额不足或上次扩容尚未完成时，控制器会等待。移除 PVC 的 `resize.sealos.io/storage_limit` 注解可停止后续自动扩容。
 
-## 源码与许可
+## 许可证
 
-本仓库基于 [Storage Manager 的 `035bf20` 控制器源码](https://github.com/gitlayzer/storage-manager/tree/035bf20105257a7cc557a98c799639cc576d8dfd/controllers/autoresize)，其前身为 [Sealos Storage Autoresize Controller](https://github.com/sealos-apps/storage-autoresize-controller)。独立仓库调整了 Go 模块路径、测试入口及镜像配置入口。
-
-源码使用 [Apache License 2.0](LICENSE)，来源与版权信息见 [NOTICE](NOTICE)。
+本项目采用 [Apache License 2.0](LICENSE)。版权与许可声明见 [NOTICE](NOTICE)。
