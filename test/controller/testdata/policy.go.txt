@@ -1,0 +1,45 @@
+package policy
+
+import "testing"
+
+func TestPolicyUsesEitherStrictThresholdThenRoundsAndCaps(t *testing.T) {
+	policy, err := Parse(map[string]string{
+		Prefix + "storage_limit":    "4.5Gi",
+		Prefix + "threshold":        "10%",
+		Prefix + "inodes-threshold": "20%",
+		Prefix + "increase":         "10%",
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name            string
+		available, free int64
+		want            bool
+	}{
+		{"both exactly at threshold", 10, 20, false},
+		{"only space below threshold", 9, 20, true},
+		{"only inodes below threshold", 10, 19, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := policy.Triggered(100, tc.available, 100, tc.free); got != tc.want {
+				t.Fatalf("triggered=%v, want %v", got, tc.want)
+			}
+		})
+	}
+	const capBytes = 4*Gi + Gi/2
+	for _, tc := range []struct {
+		name                    string
+		request, capacity, want int64
+	}{
+		{"round percentage growth up to Gi", 2 * Gi, 2 * Gi, 3 * Gi},
+		{"use larger native capacity and clamp rounded target", 3 * Gi, 4 * Gi, capBytes},
+		{"at the ceiling", capBytes, capBytes, capBytes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if target, err := policy.Target(tc.request, tc.capacity); err != nil || target != tc.want {
+				t.Fatalf("target=%d, error=%v, want %d", target, err, tc.want)
+			}
+		})
+	}
+}

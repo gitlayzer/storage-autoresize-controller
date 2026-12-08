@@ -1,0 +1,8 @@
+{
+  "Replace": {
+    "internal/controller/reconcile_contract_test.go": "test/controller/testdata/reconcile.go.txt",
+    "internal/metrics/observations_contract_test.go": "test/controller/testdata/observations.go.txt",
+    "internal/policy/policy_contract_test.go": "test/controller/testdata/policy.go.txt",
+    "internal/quota/quota_contract_test.go": "test/controller/testdata/quota.go.txt"
+  }
+}

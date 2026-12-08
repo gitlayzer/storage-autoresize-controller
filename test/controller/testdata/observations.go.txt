@@ -1,0 +1,99 @@
+package metrics
+
+import (
+	"errors"
+	"math"
+	"testing"
+	"time"
+
+	core "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestObservationSkewAcrossPrometheusSources(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	for _, tc := range []struct {
+		name   string
+		age    time.Duration
+		reject bool
+	}{
+		{"at limit", 30 * time.Second, false},
+		{"one nanosecond over limit", 30*time.Second + time.Nanosecond, true},
+		{"fresh individually but too far apart", 90 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := func(at time.Time, available float64) map[string]sample {
+				return map[string]sample{Names[0]: {at: at, value: 100}, Names[1]: {at: at, value: available}}
+			}
+			s := Snapshot{now: now, maxAge: 2 * time.Minute, maxSkew: 30 * time.Second, groups: map[string]map[string]map[string]sample{
+				"ns/data": {"old": source(now.Add(-tc.age), 1), "current": source(now, 50)},
+			}}
+			_, err := s.Volume("ns", "data", false, now.Add(-time.Hour))
+			if (err != nil) != tc.reject {
+				t.Fatalf("Volume() error = %v, want rejection = %v", err, tc.reject)
+			}
+		})
+	}
+}
+
+func TestFilesystemToleranceFullRange(t *testing.T) {
+	const maxBytes int64 = math.MaxInt64
+	for _, tc := range []struct {
+		filesystem, request int64
+		want                bool
+	}{
+		{maxBytes, maxBytes, true}, {maxBytes - 1, maxBytes, true},
+		{maxBytes, maxBytes - (16 << 20), true}, {maxBytes, maxBytes - (16 << 20) - 1, false},
+		{maxBytes - maxBytes/10 - 1, maxBytes, false},
+	} {
+		if got := Fits(tc.filesystem, tc.request); got != tc.want {
+			t.Errorf("Fits(%d,%d)=%t, want %t", tc.filesystem, tc.request, got, tc.want)
+		}
+	}
+}
+
+func TestMetricDiagnosticsDoNotExposeArbitraryErrors(t *testing.T) {
+	const generic = "waiting for complete, fresh, consistent volume statistics"
+	if got := WaitMessage(errors.New("private transport details")); got != generic {
+		t.Fatalf("unexpected fallback %q", got)
+	}
+}
+
+func TestNativeWaitMessageIdentifiesMountRequirement(t *testing.T) {
+	created := metav1.NewTime(time.Now().Add(-time.Hour))
+	pvc := &core.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "tenant", UID: "pvc", CreationTimestamp: created},
+		Spec:       core.PersistentVolumeClaimSpec{VolumeName: "pv"},
+	}
+	pv := &core.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "pv", UID: "pv", CreationTimestamp: created},
+		Spec:       core.PersistentVolumeSpec{ClaimRef: &core.ObjectReference{Name: pvc.Name, Namespace: pvc.Namespace, UID: pvc.UID}},
+	}
+	scheme := runtime.NewScheme()
+	if err := core.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(pvc, pv).Build()
+	provider := NativeProvider{Reader: reader}
+	_, err := provider.Volume(t.Context(), pvc, false)
+	if got := WaitMessage(err); got != "no running Pod is mounting this PVC; mount it in a running workload" {
+		t.Fatalf("unmounted PVC message: %q", got)
+	}
+
+	pod := &core.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "consumer", Namespace: pvc.Namespace, UID: "pod", CreationTimestamp: created},
+		Spec: core.PodSpec{Volumes: []core.Volume{{Name: "disk", VolumeSource: core.VolumeSource{
+			PersistentVolumeClaim: &core.PersistentVolumeClaimVolumeSource{ClaimName: pvc.Name},
+		}}}},
+		Status: core.PodStatus{Phase: core.PodRunning},
+	}
+	if err := reader.Create(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	_, err = provider.Volume(t.Context(), pvc, false)
+	if got := WaitMessage(err); got != "mount identity is ambiguous; verify that the consumer Pod was created after the PVC and started after the PV" {
+		t.Fatalf("ambiguous mount message: %q", got)
+	}
+}

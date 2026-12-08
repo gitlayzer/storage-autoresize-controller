@@ -1,0 +1,29 @@
+image: ""
+imagePullPolicy: IfNotPresent
+replicaCount: 2
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+controller:
+  metricsSource: ""
+  metricsURL: ""
+  metricsSelector: ""
+  singleCluster: false
+  metricsSecret: ""
+  metricsCAFile: ""
+  metricsTokenFile: ""
+  kubeletCAFile: ""
+  kubeletCAConfigMap: ""
+  interval: 1m
+  maxMetricAge: 2m
+  maxSampleSkew: 30s
+  httpTimeout: 5s
+  identityWindow: 5m
+  maxVolumeSize: ""
+  namespaces: []
+  leaderNamespace: ""
+  leaderID: storage-autoresize-controller
